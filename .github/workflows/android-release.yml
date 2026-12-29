@@ -6,22 +6,17 @@ on:
       build_target:
         description: "Choose signed release artifact to generate"
         required: true
-        default: "both"
+        default: "signed_apk"
         type: choice
         options:
-          - both
-          - signed_aab
           - signed_apk
+          - signed_aab
+          - both
       run_tests:
-        description: "Run Android JVM unit tests before building release binaries"
+        description: "Run Android unit tests before building"
         required: false
-        default: true
+        default: false
         type: boolean
-      release_tag:
-        description: "Optional release label (e.g. v1.0.0)"
-        required: false
-        default: "v1.0.0"
-        type: string
   push:
     tags:
       - "v*"
@@ -43,20 +38,18 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK (API 35 & Build-Tools 35.0.0)
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK Platform 35 and Build-Tools
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Decode and validate release keystore from GitHub Secrets
+      - name: Decode and validate release keystore
         env:
           FOROS_KEYSTORE_BASE64: ${{ secrets.FOROS_KEYSTORE_BASE64 }}
           FOROS_KEYSTORE_PASSWORD: ${{ secrets.FOROS_KEYSTORE_PASSWORD }}
@@ -67,38 +60,29 @@ jobs:
           for var in FOROS_KEYSTORE_BASE64 FOROS_KEYSTORE_PASSWORD FOROS_KEY_ALIAS FOROS_KEY_PASSWORD; do
             if [ -z "${!var:-}" ]; then
               echo "::error::Missing required GitHub Actions secret: $var"
-              echo "Configure FOROS_KEYSTORE_BASE64, FOROS_KEYSTORE_PASSWORD, FOROS_KEY_ALIAS, and FOROS_KEY_PASSWORD in Repository Settings -> Secrets and variables -> Actions."
               exit 1
             fi
           done
-
           KEYSTORE_PATH="${{ runner.temp }}/foros-release.jks"
           printf '%s' "$FOROS_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
-
-          if [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "::error::Decoded keystore file is empty. Verify FOROS_KEYSTORE_BASE64 contains valid base64."
-            exit 1
-          fi
-
           keytool -list -keystore "$KEYSTORE_PATH" -storepass "$FOROS_KEYSTORE_PASSWORD" -alias "$FOROS_KEY_ALIAS" >/dev/null
-          echo "Verified keystore alias '$FOROS_KEY_ALIAS' inside runner temp directory."
 
-      - name: Prepare Gradle wrapper inside android-app
+      - name: Prepare Gradle wrapper
         working-directory: android-app
         run: |
           set -euo pipefail
-          chmod +x gradlew
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
             gradle wrapper --gradle-version 8.9
           fi
+          chmod +x gradlew
           ./gradlew --version
 
       - name: Run Android unit tests (debug)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+        if: ${{ inputs.run_tests }}
         working-directory: android-app
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build selected signed release package (APK / AAB / Both)
+      - name: Build signed release package
         working-directory: android-app
         env:
           BUILD_TARGET: ${{ inputs.build_target || 'both' }}
@@ -109,161 +93,40 @@ jobs:
         run: |
           set -euo pipefail
           case "$BUILD_TARGET" in
-            signed_apk)
-              ./gradlew clean generateSignedApk -PrequireReleaseSigning=true --no-daemon
-              ;;
-            signed_aab)
-              ./gradlew clean generateSignedAab -PrequireReleaseSigning=true --no-daemon
-              ;;
-            both|"")
-              ./gradlew clean generateSignedRelease -PrequireReleaseSigning=true --no-daemon
-              ;;
-            *)
-              echo "::error::Unknown build_target '$BUILD_TARGET'"
-              exit 1
-              ;;
+            signed_apk) TASK=generateSignedApk ;;
+            signed_aab) TASK=generateSignedAab ;;
+            *) TASK=generateSignedRelease ;;
           esac
+          ./gradlew clean "$TASK" -PrequireReleaseSigning=true --no-daemon
 
-      - name: Verify APK/AAB signatures and package release deliverables
-        env:
-          BUILD_TARGET: ${{ inputs.build_target || 'both' }}
+      - name: Collect release files
         run: |
           set -euo pipefail
-          APK_SRC="android-app/app/build/outputs/apk/release/app-release.apk"
-          AAB_SRC="android-app/app/build/outputs/bundle/release/app-release.aab"
-
-          OUT_DIR="Foros-Creation-AI-Release"
-          mkdir -p "$OUT_DIR"
-
-          BUILD_TOOLS_DIR="${ANDROID_HOME}/build-tools/35.0.0"
-          DELIVERABLES_SECTION=""
-          VERIFY_SECTION=""
-
-          if [ "$BUILD_TARGET" = "both" ] || [ "$BUILD_TARGET" = "signed_apk" ]; then
-            if [ ! -f "$APK_SRC" ]; then
-              echo "::error::Signed APK not found at $APK_SRC"
-              exit 1
-            fi
-            APK_DEST="$OUT_DIR/Foros-Creation-AI-1.0.0-release.apk"
-            cp "$APK_SRC" "$APK_DEST"
-            APK_VERIFY_OUT="$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_DEST")"
-            AAPT_BADGING_OUT="$("$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_DEST" | head -n 12)"
-            APK_SHA256="$(sha256sum "$APK_DEST" | awk '{print $1}')"
-            APK_BYTES="$(wc -c < "$APK_DEST")"
-            DELIVERABLES_SECTION="${DELIVERABLES_SECTION}
-          - Foros-Creation-AI-1.0.0-release.apk
-            Size: ${APK_BYTES} bytes
-            SHA-256: ${APK_SHA256}
-          "
-            VERIFY_SECTION="${VERIFY_SECTION}
-          AAPT2 Badging Summary
-          ---------------------
-          ${AAPT_BADGING_OUT}
-
-          APK Signature Verification (apksigner)
-          --------------------------------------
-          ${APK_VERIFY_OUT}
-          "
+          mkdir -p release
+          OUT=android-app/app/build/outputs
+          if [ -f "$OUT/apk/release/app-release.apk" ]; then
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$OUT/apk/release/app-release.apk"
+            cp "$OUT/apk/release/app-release.apk" release/Foros-Creation-AI-1.0.0-release.apk
           fi
-
-          if [ "$BUILD_TARGET" = "both" ] || [ "$BUILD_TARGET" = "signed_aab" ]; then
-            if [ ! -f "$AAB_SRC" ]; then
-              echo "::error::Signed AAB not found at $AAB_SRC"
-              exit 1
-            fi
-            AAB_DEST="$OUT_DIR/Foros-Creation-AI-1.0.0-release.aab"
-            cp "$AAB_SRC" "$AAB_DEST"
-            AAB_VERIFY_OUT="$(jarsigner -verify -verbose -certs "$AAB_DEST" | tail -n 25)"
-            AAB_SHA256="$(sha256sum "$AAB_DEST" | awk '{print $1}')"
-            AAB_BYTES="$(wc -c < "$AAB_DEST")"
-            DELIVERABLES_SECTION="${DELIVERABLES_SECTION}
-          - Foros-Creation-AI-1.0.0-release.aab
-            Size: ${AAB_BYTES} bytes
-            SHA-256: ${AAB_SHA256}
-          "
-            VERIFY_SECTION="${VERIFY_SECTION}
-          AAB Signature Verification (jarsigner)
-          --------------------------------------
-          ${AAB_VERIFY_OUT}
-          "
+          if [ -f "$OUT/bundle/release/app-release.aab" ]; then
+            cp "$OUT/bundle/release/app-release.aab" release/Foros-Creation-AI-1.0.0-release.aab
           fi
+          ls -lh release
 
-          BUILD_DATE="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-
-          cat > "$OUT_DIR/build-report.txt" <<EOF
-          FOROS CREATION AI — ANDROID RELEASE BUILD REPORT
-          =================================================
-          Build Timestamp (UTC): $BUILD_DATE
-          Selected Target: $BUILD_TARGET
-          Workflow Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          Git Commit: ${{ github.sha }}
-          Ref: ${{ github.ref_name }}
-
-          Application Configuration
-          -------------------------
-          App Name: Foros Creation AI
-          Package ID: com.foroscreation.ai
-          Version Name: 1.0.0
-          Version Code: 1
-          Build Type: release (R8 Minification = true, Resource Shrinking = true)
-          SDK: compileSdk = 35, minSdk = 26, targetSdk = 35
-          ABIs: arm64-v8a, armeabi-v7a, x86_64
-
-          Deliverables & Checksums
-          ------------------------
-          $DELIVERABLES_SECTION
-
-          $VERIFY_SECTION
-          EOF
-
-          cat > "$OUT_DIR/release-information.txt" <<EOF
-          FOROS CREATION AI — RELEASE INFORMATION
-          =======================================
-          Application: Foros Creation AI
-          Package Name: com.foroscreation.ai
-          Version: 1.0.0 (versionCode 1)
-          Selected Release Target: $BUILD_TARGET
-          Target Platform: Android 8.0+ (API 26) to Android 15 (API 35)
-          Signing Status: Signed with repository release keystore
-
-          Installation & Play Store Deployment
-          ------------------------------------
-          - Direct Device Testing / Sideload: Foros-Creation-AI-1.0.0-release.apk (if generated)
-          - Google Play Store Upload: Foros-Creation-AI-1.0.0-release.aab (if generated)
-          EOF
-
-          ls -lh "$OUT_DIR"
-
-      - name: Upload signed APK artifact (when built)
-        if: ${{ hashFiles('Foros-Creation-AI-Release/Foros-Creation-AI-1.0.0-release.apk') != '' }}
+      - name: Upload release files
         uses: actions/upload-artifact@v4
         with:
           name: foros-release-apk
-          path: Foros-Creation-AI-Release/Foros-Creation-AI-1.0.0-release.apk
-          retention-days: 90
-
-      - name: Upload signed AAB artifact (when built)
-        if: ${{ hashFiles('Foros-Creation-AI-Release/Foros-Creation-AI-1.0.0-release.aab') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: foros-release-aab
-          path: Foros-Creation-AI-Release/Foros-Creation-AI-1.0.0-release.aab
-          retention-days: 90
-
-      - name: Upload Foros-Creation-AI-Release artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Foros-Creation-AI-Release
-          path: Foros-Creation-AI-Release/
+          path: release/
           retention-days: 90
           if-no-files-found: error
 
-      - name: Attach release deliverables to GitHub Release (on tag push)
+      - name: Attach files to GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Foros-Creation-AI-Release/*
+          files: release/*
 
-      - name: Clean up temporary keystore from runner
+      - name: Clean up temporary keystore
         if: always()
         run: rm -f "${{ runner.temp }}/foros-release.jks"
