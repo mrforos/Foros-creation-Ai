@@ -1,0 +1,17 @@
+# Optional GPU Inference Dependencies for Self-Hosted Qwen/Qwen-Image-2.1
+# Official Repository: https://github.com/QwenLM/Qwen-Image-2.1
+# License: Qwen Research License Agreement (Non-Commercial / Research default)
+#
+# Install ONLY on NVIDIA CUDA GPU machines (>=12-16 GB VRAM) or Hugging Face ZeroGPU Spaces.
+# Do NOT install on 2-4 GB CPU-only containers.
+
+torch>=2.4.0
+transformers>=5.17.0
+accelerate>=1.4.0
+safetensors>=0.5.0
+pillow>=10.4.0
+huggingface-hub>=0.28.0
+# Latest diffusers from source provides QwenImage21Pipeline:
+git+https://github.com/huggingface/diffusers.git
+# Optional: uncomment only on Hugging Face ZeroGPU Spaces
+# spaces>=0.30.0

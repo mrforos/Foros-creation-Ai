@@ -1,0 +1,26 @@
+services:
+  foros-sandbox-image:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    image: foros-sandbox:latest
+    command: ["true"]
+
+  execution-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    volumes:
+      # Only the FastAPI orchestrator talks to Docker — NEVER mounted inside user containers!
+      - /var/run/docker.sock:/var/run/docker.sock
+      - foros-sandboxes:/var/lib/foros-sandboxes
+    depends_on:
+      - foros-sandbox-image
+    restart: unless-stopped
+
+volumes:
+  foros-sandboxes:

@@ -1,0 +1,6 @@
+{
+  "name": "Foros Creation AI",
+  "description": "A user-friendly 100 GB personal AI model workspace featuring live bilingual chat, training datasets, tokenizer configuration, prompt optimization, accuracy testing, and version backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

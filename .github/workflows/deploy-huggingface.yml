@@ -1,0 +1,76 @@
+name: Deploy Foros Creation AI to Hugging Face Spaces
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install frontend dependencies
+        run: npm ci || npm install
+
+      - name: Run unit tests
+        run: npx tsx --test src/utils/forosLogic.test.ts src/utils/terminalLogic.test.ts
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Syntax-check Python backend and sandbox modules
+        run: python3 -m py_compile app.py backend/*.py sandbox/*.py
+
+      - name: Deploy to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_USERNAME: ${{ secrets.HF_USERNAME }}
+          HF_SPACE_NAME: ${{ secrets.HF_SPACE_NAME }}
+        run: |
+          if [ -z "${HF_TOKEN}" ] || [ -z "${HF_USERNAME}" ] || [ -z "${HF_SPACE_NAME}" ]; then
+            echo "Missing HF_TOKEN, HF_USERNAME, or HF_SPACE_NAME secret. Configure them in GitHub Repository Secrets before deploying."
+            exit 1
+          fi
+          pip install --no-cache-dir huggingface_hub
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo_id = f"{os.environ['HF_USERNAME']}/{os.environ['HF_SPACE_NAME']}"
+          api.create_repo(repo_id=repo_id, repo_type="space", space_sdk="docker", exist_ok=True)
+          api.upload_folder(
+              folder_path=".",
+              repo_id=repo_id,
+              repo_type="space",
+              ignore_patterns=[
+                  ".git/*",
+                  "node_modules/*",
+                  "dist/*",
+                  "__pycache__/*",
+                  ".env",
+                  "*.pyc",
+                  "*.log",
+              ],
+          )
+          print(f"Deployed unified repository to Hugging Face Space: {repo_id}")
+          PY

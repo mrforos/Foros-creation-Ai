@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Foros Creation AI</string>
+    <string name="app_tagline">Private On-Device Studio</string>
+    <string name="download_channel_name">Model Downloads</string>
+    <string name="download_channel_desc">Shows progress when downloading verified AI model packages</string>
+</resources>

@@ -1,0 +1,29 @@
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install requested multi-runtime toolchain strictly inside the isolated sandbox image.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    git \
+    gcc \
+    g++ \
+    make \
+    openjdk-21-jdk-headless \
+    maven \
+    gradle \
+    nodejs \
+    npm \
+    python3-pip \
+    python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+# Strictly non-root user inside the sandbox container.
+RUN groupadd -g 1000 sandbox && useradd -m -u 1000 -g 1000 -s /bin/bash sandbox \
+    && mkdir -p /workspace && chown -R 1000:1000 /workspace
+
+USER sandbox
+WORKDIR /workspace
+CMD ["sleep", "infinity"]

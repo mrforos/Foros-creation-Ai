@@ -1,0 +1,25 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Android Studio, Gradle & Release Signing Secrets
+android-app/.gradle/
+android-app/.idea/
+android-app/build/
+android-app/app/build/
+android-app/**/build/
+*.iml
+local.properties
+keystore.properties
+!keystore.properties.example
+*.jks
+*.keystore
+*.pk8
+*.p12
+*.apk
+*.aab

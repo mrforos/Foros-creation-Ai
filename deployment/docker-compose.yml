@@ -1,0 +1,50 @@
+services:
+  foros-app:
+    build:
+      context: ..
+      dockerfile: deployment/Dockerfile
+    ports:
+      - "7860:7860"
+    env_file:
+      - ../.env
+    environment:
+      PORT: "7860"
+      EXECUTION_BACKEND_URL: "http://sandbox-worker:8080"
+    depends_on:
+      - sandbox-worker
+    networks:
+      - foros-internal
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid
+
+  sandbox-worker:
+    image: python:3.11-slim
+    working_dir: /worker
+    command: >
+      sh -c "pip install --no-cache-dir -r sandbox/requirements.txt &&
+             uvicorn sandbox.worker:app --host 0.0.0.0 --port 8080"
+    volumes:
+      - ../sandbox:/worker/sandbox:ro
+      - sandbox-data:/tmp/foros-worker-sandboxes
+    environment:
+      EXECUTION_BACKEND_TOKEN: "${EXECUTION_BACKEND_TOKEN:-}"
+      SANDBOX_BASE_DIR: "/tmp/foros-worker-sandboxes"
+    networks:
+      - foros-internal
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+networks:
+  foros-internal:
+    driver: bridge
+
+volumes:
+  sandbox-data:

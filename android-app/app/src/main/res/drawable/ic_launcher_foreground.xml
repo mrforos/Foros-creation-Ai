@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Original Foros geometric prism & monogram mark -->
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M54,24 L78,38 L78,70 L54,84 L30,70 L30,38 Z"
+        android:strokeColor="#5EEAD4"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M43,39 L67,39 L67,46 L50,46 L50,52 L63,52 L63,59 L50,59 L50,71 L43,71 Z" />
+    <path
+        android:fillColor="#F0FDFA"
+        android:pathData="M65,61 L69,57 L73,61 L69,65 Z" />
+</vector>
