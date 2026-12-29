@@ -61,3 +61,9 @@
 # Optional embedded CPython reflection check in LocalRuntimeManager
 -dontwarn com.chaquo.**
 
+
+-dontwarn javax.lang.model.**
+-dontwarn autovalue.shaded.**
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.protobuf.** { *; }
+-keep class ai.onnxruntime.** { *; }
