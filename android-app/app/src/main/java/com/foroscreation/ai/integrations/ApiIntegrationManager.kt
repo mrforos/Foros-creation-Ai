@@ -195,7 +195,7 @@ class ApiIntegrationManager(private val context: Context) {
         bearerToken: String,
         consentEnabled: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatching<Unit> {
             val cleanUrl = url.trim().trimEnd('/')
             validateSafeExternalWorkerUrl(cleanUrl)
             val encToken = if (bearerToken.isNotBlank()) KeystoreCipherHelper.encrypt(bearerToken.trim()) else ""

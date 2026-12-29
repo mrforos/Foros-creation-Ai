@@ -152,7 +152,7 @@ class MediaPipeLlmEngine(
                 val session = LlmInferenceSession.createFromOptions(engine, sOpts)
                 currentSession = session
                 session.addQueryChunk(prompt)
-                val fullText = session.generateResponseAsync().get()
+                val fullText = session.generateResponse()
                 if (stopped.get()) {
                     trySend(LlmStreamEvent.Cancelled)
                 } else if (accumulated.isEmpty() && !fullText.isNullOrBlank()) {
